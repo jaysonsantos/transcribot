@@ -1,11 +1,26 @@
-use color_eyre::eyre::WrapErr;
+use color_eyre::{
+    eyre::{eyre, WrapErr},
+    Result,
+};
 use tokio::{
     io,
     io::{AsyncRead, AsyncWrite},
 };
 use tracing_subscriber::{fmt, prelude::*, EnvFilter};
 
-pub fn pre_flight() -> color_eyre::Result<()> {
+lazy_static::lazy_static! {
+    static ref PRE_FLIGHT: Result<()> = real_pre_flight();
+
+}
+
+pub fn pre_flight() -> Result<()> {
+    match &*PRE_FLIGHT {
+        Ok(_) => Ok(()),
+        Err(err) => Err(eyre!("pre-flight failed: {:?}", err)),
+    }
+}
+
+fn real_pre_flight() -> Result<()> {
     let env_filter = EnvFilter::builder()
         .with_default_directive(tracing::Level::INFO.into())
         .from_env_lossy();

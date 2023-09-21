@@ -1,6 +1,7 @@
 use std::env::var;
 
 use camino::Utf8PathBuf;
+use clap::Parser;
 use color_eyre::Result;
 use lazy_static::lazy_static;
 use teloxide::prelude::*;
@@ -13,23 +14,33 @@ mod utils;
 const BUFFER_SIZE: usize = 65_536;
 
 lazy_static! {
+    static ref ARGS: Args = Args::parse();
     static ref WHISPER_PATH: Utf8PathBuf = var("WHISPER_PATH")
         .map(Utf8PathBuf::from)
-        .expect("WHISPER_PATH is not set");
+        .unwrap_or_else(|_| ARGS.whisper_path.clone());
     static ref WHISPER_MODEL: Utf8PathBuf = {
-        let model = var("WHISPER_MODEL").expect("WHISPER_MODEL is not set");
+        let model = var("WHISPER_MODEL").unwrap_or_else(|_| ARGS.whisper_model.to_string());
         WHISPER_PATH.join("models").join(model)
     };
+}
+
+#[derive(Parser, Debug)]
+#[command(author, version, about, long_about = None)]
+struct Args {
+    #[arg(short('p'), long, env)]
+    whisper_path: Utf8PathBuf,
+    #[arg(short('m'), long, default_value = r#"ggml-large.bin".into()"#, env)]
+    whisper_model: Utf8PathBuf,
+    #[arg(short, long, env)]
+    telegram_token: String,
 }
 
 #[tokio::main]
 async fn main() -> Result<()> {
     utils::pre_flight()?;
+    let args = &*ARGS;
 
-    let _ = *WHISPER_PATH;
-    assert!(WHISPER_MODEL.exists());
-
-    let bot = Bot::from_env();
+    let bot = Bot::new(args.telegram_token.clone());
     let me = bot.get_me().await?;
     info!(?me, "Starting with");
 

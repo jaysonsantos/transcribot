@@ -16,7 +16,10 @@ where
 
     let decode_handle = tokio::spawn(ffmpeg::decode_audio(maybe_encoded_file, write_wav))
         .instrument(info_span!("decode_audio"));
+    #[cfg(not(feature = "linked-whisper"))]
     let transcribed = whisper::subprocess_transcribe(read_wav).await?;
+    #[cfg(feature = "linked-whisper")]
+    let transcribed = whisper::bindings_transcribe(read_wav).await?;
     decode_handle.await??;
 
     Ok(transcribed)
