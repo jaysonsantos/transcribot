@@ -1,11 +1,5 @@
-use color_eyre::{
-    eyre::{eyre, WrapErr},
-    Result,
-};
-use tokio::{
-    io,
-    io::{AsyncRead, AsyncWrite},
-};
+use color_eyre::{eyre::eyre, Result};
+use tokio::io::{self, AsyncRead, AsyncWrite};
 use tracing_subscriber::{fmt, prelude::*, EnvFilter};
 
 lazy_static::lazy_static! {
@@ -36,13 +30,10 @@ fn real_pre_flight() -> Result<()> {
     Ok(())
 }
 
-pub async fn copy_moved<I, O>(mut input: I, mut output: O) -> color_eyre::Result<u64>
+pub async fn copy_moved<I, O>(mut input: I, mut output: O) -> Result<u64>
 where
-    I: AsyncRead + Unpin + Send,
-    O: AsyncWrite + Unpin + Send,
+    I: AsyncRead + Unpin,
+    O: AsyncWrite + Unpin,
 {
-    let bytes = io::copy(&mut input, &mut output)
-        .await
-        .wrap_err("failed to copy file")?;
-    Ok(bytes)
+    Ok(io::copy(&mut input, &mut output).await?)
 }

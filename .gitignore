@@ -1,1 +1,5 @@
 /target
+/models
+/.cache
+.envrc
+*.swp

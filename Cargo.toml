@@ -13,11 +13,11 @@ console-subscriber = "0.1.10"
 lazy_static = "1.4.0"
 teloxide = { version = "0.12", features = ["macros"] }
 tempfile = "3.8.0"
-tokio = { version =  "1.8", features = ["full", "tracing"] }
+tokio = { version = "1.8", features = ["full", "tracing"] }
 tracing = "0.1.37"
 tracing-error = "0.2.0"
 tracing-subscriber = { version = "0.3.17", features = ["fmt", "env-filter"] }
-whisper-rs = { version = "0.8.0", path = "../../../src/whisper-rs", optional = true }
+# whisper-rs = { version = "0.8.0", path = "../../../src/whisper-rs", optional = true }
 
 [features]
-linked-whisper = ["whisper-rs"]
+# linked-whisper = ["whisper-rs"]

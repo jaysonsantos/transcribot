@@ -1,5 +1,6 @@
 use std::process::Stdio;
 
+use camino::Utf8PathBuf;
 use color_eyre::{eyre::WrapErr, Result};
 use tokio::{
     io,
@@ -8,41 +9,65 @@ use tokio::{
 };
 use tracing::{info, instrument};
 
-use crate::{transcribe::process::ensure_exit_ok, utils::copy_moved, BUFFER_SIZE, WHISPER_MODEL};
+use crate::{transcribe::process::ensure_exit_ok, utils::copy_moved, BUFFER_SIZE};
 
-#[instrument(skip(wav_file), err, ret)]
-pub async fn subprocess_transcribe<I>(wav_file: I) -> Result<String>
-where
-    I: AsyncRead + Unpin + Send + 'static,
-{
-    let (mut read_output, write_output) = io::duplex(BUFFER_SIZE);
+#[derive(Debug, Clone)]
+pub struct Whisper {
+    bin: Utf8PathBuf,
+    model: Utf8PathBuf,
+}
 
-    let mut child = Command::new("whisper-cpp")
-        .args(["-m", WHISPER_MODEL.as_str(), "-l", "auto", "-otxt", "-"])
-        .stderr(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stdin(Stdio::piped())
-        .spawn()
-        .wrap_err("failed to spawn whisper-cpp")?;
-    let mut stderr = child.stderr.take().unwrap();
-    let stdout = child.stdout.take().unwrap();
-    let stdin = child.stdin.take().unwrap();
+impl Whisper {
+    pub async fn new(path: Utf8PathBuf, model: Utf8PathBuf) -> Result<Self> {
+        let bin = path.join("whisper-cpp");
+        ensure_whisper(&bin).await?;
+        Ok(Self { bin, model })
+    }
 
-    let input_handle = tokio::spawn(copy_moved(wav_file, stdin));
-    let output_handle = copy_moved(stdout, write_output);
+    #[instrument(skip(wav_file, self), err, ret)]
+    pub async fn subprocess_transcribe<I>(&self, wav_file: I) -> Result<String>
+    where
+        I: AsyncRead + Unpin + Send + 'static,
+    {
+        let (mut read_output, write_output) = io::duplex(BUFFER_SIZE);
 
-    info!("starting whisper-cpp");
-    let (input, output) = tokio::join!(input_handle, output_handle);
-    input?.wrap_err("failed to pipe wav file to whisper-cpp")?;
-    let written = output.wrap_err("failed ot read whisper-cpp result")?;
+        let bin = &self.bin;
+        let args = ["-m", self.model.as_str(), "-l", "auto", "-otxt", "-"];
+        let mut child = Command::new(bin)
+            .args(&args)
+            .stderr(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stdin(Stdio::piped())
+            .spawn()
+            .wrap_err_with(|| format!("failed to spawn whisper-cpp {}", bin))?;
+        info!("starting whisper-cpp {}", args.join(" "));
+        let mut stderr = child.stderr.take().unwrap();
+        let stdout = child.stdout.take().unwrap();
+        let stdin = child.stdin.take().unwrap();
 
-    ensure_exit_ok(&mut child, &mut stderr)
+        let input_handle = copy_moved(wav_file, stdin);
+        let output_handle = copy_moved(stdout, write_output);
+
+        let (input, output) = tokio::join!(input_handle, output_handle);
+
+        ensure_exit_ok(&mut child, &mut stderr)
+            .await
+            .wrap_err("whisper-cpp did not work")?;
+        input.wrap_err("failed to pipe wav file to whisper-cpp")?;
+        let written = output.wrap_err("failed ot read whisper-cpp result")?;
+        let mut buffer = Vec::with_capacity(written as usize);
+
+        read_output.read_to_end(&mut buffer).await?;
+        Ok(String::from_utf8_lossy(&buffer).to_string())
+    }
+}
+
+pub async fn ensure_whisper(bin: &Utf8PathBuf) -> Result<()> {
+    Command::new(bin)
+        .output()
         .await
-        .wrap_err("whisper-cpp did not work")?;
-    let mut buffer = Vec::with_capacity(written as usize);
-
-    read_output.read_to_end(&mut buffer).await?;
-    Ok(String::from_utf8_lossy(&buffer).to_string())
+        .wrap_err_with(|| format!("whisper not found on {bin}"))?;
+    Ok(())
 }
 
 #[cfg(feature = "linked-whisper")]
